@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Run/Stop Candy Slasher!</title>
+<style>
+  body { 
+    margin: 0; background: linear-gradient(135deg, #fad0c4, #ffd1ff); 
+    display: flex; justify-content: center; align-items: center; 
+    height: 100vh; overflow: hidden; user-select: none; font-family: 'Arial Rounded MT Bold', sans-serif; 
+  }
+  canvas { 
+    border: 8px solid #fff; border-radius: 24px; background: #fff0f5; 
+    box-shadow: 0 15px 35px rgba(244,115,185,.2); cursor: crosshair; 
+  }
+  #toggleBtn {
+    position: absolute; top: 20px; left: 50%; transform: translateX(-50%);
+    padding: 12px 35px; font-size: 24px; font-weight: bold; font-family: inherit;
+    background: #44bd32; color: white; border: none; border-radius: 40px;
+    cursor: pointer; box-shadow: 0 6px 15px rgba(68, 189, 50, 0.4); z-index: 10;
+    transition: all 0.1s;
+  }
+  #toggleBtn:active { transform: translateX(-50%) scale(0.95); }
+  #toggleBtn.stopped { background: #ff4b5c; box-shadow: 0 6px 15px rgba(255, 75, 92, 0.4); }
+</style>
+</head>
+<body>
+
+<button id="toggleBtn">Run Game</button>
+<canvas id="c" width="800" height="600"></canvas>
+
+<script>
+const ctx = c.getContext("2d");
+let score = 0, isRunning = false, candies = [], parts = [], trail = [], pM = {x:0,y:0}, M = {x:0,y:0};
+const E = ['🍓','🍋','🍏','🍇','🍬'], C = ['#ff4b5c','#ffb319','#44bd32','#9c27b0','#00a8ff'];
+
+// Sound Engine
+const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+const playSound = (f1, f2) => {
+  if (audioCtx.state === 'suspended') return;
+  let osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
+  osc.type = 'sine'; osc.connect(gain); gain.connect(audioCtx.destination);
+  osc.frequency.setValueAtTime(f1, audioCtx.currentTime);
+  osc.frequency.exponentialRampToValueAtTime(f2, audioCtx.currentTime + 0.1);
+  gain.gain.setValueAtTime(0.3, audioCtx.currentTime);
+  gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.1);
+  osc.start(); osc.stop(audioCtx.currentTime + 0.1);
+};
+
+// Input Handling
+const setM = e => {
+  let r = c.getBoundingClientRect(), t = e.touches ? e.touches[0] : e;
+  pM.x = M.x; pM.y = M.y;
+  M.x = t.clientX - r.left; M.y = t.clientY - r.top;
+  if(isRunning) { trail.push({x: M.x, y: M.y, a: 0}); check(); }
+};
+c.onmousemove = setM;
+c.ontouchmove = e => { e.preventDefault(); setM(e); };
+
+// Toggle Run/Stop Logic
+document.getElementById('toggleBtn').onclick = () => {
+  isRunning = !isRunning;
+  let btn = document.getElementById('toggleBtn');
+  
+  if (isRunning) {
+    btn.innerText = "Stop Game";
+    btn.classList.add('stopped');
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    anim(); // Start the loop
+  } else {
+    btn.innerText = "Run Game";
+    btn.classList.remove('stopped');
+  }
+};
+
+class Candy {
+  constructor() {
+    let i = Math.floor(Math.random()*5);
+    this.c = C[i]; this.e = E[i];
+    this.x = Math.random()*700 + 50; this.y = 640; this.r = 30;
+    this.vx = Math.random()*4 - 2; this.vy = Math.random()*-5 - 12;
+    this.a = Math.random()*6.3; this.va = Math.random()*0.1 - 0.05;
+  }
+  u() {
+    this.vy += 0.25; this.x += this.vx; this.y += this.vy; this.a += this.va;
+    // Disappear if dropped, no lives lost
+    return this.y > 650 && this.vy > 0 ? 0 : 1; 
+  }
+  d() {
+    ctx.save(); ctx.translate(this.x, this.y); ctx.rotate(this.a);
+    ctx.font = "45px Arial"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText(this.e, 0, 0); ctx.restore();
+  }
+}
+
+class Part {
+  constructor(x, y, c) {
+    this.x = x; this.y = y; this.c = c; this.r = Math.random()*4+3; this.al = 1;
+    let a = Math.random()*6.3, s = Math.random()*6+3;
+    this.vx = Math.cos(a)*s; this.vy = Math.sin(a)*s;
+  }
+  u() { this.vy += 0.2; this.x += this.vx; this.y += this.vy; return (this.al -= 0.025) > 0; }
+  d() {
+    ctx.save(); ctx.globalAlpha = Math.max(0, this.al); ctx.beginPath();
+    ctx.arc(this.x, this.y, this.r, 0, 6.3); ctx.fillStyle = this.c; ctx.fill(); ctx.restore();
+  }
+}
+
+const check = () => {
+  if (trail.length < 2) return;
+  candies = candies.filter(c => {
+    let l2 = (pM.x-M.x)**2 + (pM.y-M.y)**2, dist = 0;
+    if(l2 === 0) dist = Math.hypot(c.x-pM.x, c.y-pM.y);
+    else {
+      let t = Math.max(0, Math.min(1, ((c.x-pM.x)*(M.x-pM.x) + (c.y-pM.y)*(M.y-pM.y))/l2));
+      dist = Math.hypot(c.x - (pM.x+t*(M.x-pM.x)), c.y - (pM.y+t*(M.y-pM.y)));
+    }
+    if (dist < c.r) {
+      score += 15; playSound(400, 1200); // Sound effect on hit
+      for(let i=0; i<20; i++) parts.push(new Part(c.x, c.y, c.c));
+      return false;
+    }
+    return true;
+  });
+};
+
+const drawPausedScreen = () => {
+  ctx.clearRect(0, 0, 800, 600);
+  ctx.fillStyle = "#ff5e97"; ctx.font = "bold 24px Arial"; 
+  ctx.textAlign = "left"; ctx.fillText(`Score: ${score}`, 25, 45);
+  ctx.fillStyle = "rgba(255,240,245,.8)"; ctx.fillRect(0,0,800,600);
+  ctx.fillStyle = "#ff4b5c"; ctx.font = "bold 46px Arial"; ctx.textAlign = "center";
+  ctx.fillText(score === 0 ? "Ready to Play?" : "Game Paused", 400, 300);
+};
+
+const anim = () => {
+  if (!isRunning) {
+    drawPausedScreen(); // Stops looping and shows pause overlay
+    return;
+  }
+  
+  ctx.clearRect(0, 0, 800, 600);
+  if(Math.random() < 0.04) candies.push(new Candy());
+  
+  candies = candies.filter(c => c.u()); candies.forEach(c => c.d());
+  parts = parts.filter(p => p.u()); parts.forEach(p => p.d());
+  
+  ctx.save();
+  trail = trail.filter(p => ++p.a <= 8);
+  trail.forEach((p, i) => {
+    if(i > 0) {
+      ctx.beginPath(); ctx.moveTo(trail[i-1].x, trail[i-1].y); ctx.lineTo(p.x, p.y);
+      ctx.strokeStyle = `rgba(255,105,180,${Math.max(0, 1 - p.a/8)})`; 
+      ctx.lineWidth = 10 - p.a; ctx.lineCap = "round"; 
+      ctx.shadowBlur = 10; ctx.shadowColor = "#ff1493"; ctx.stroke();
+    }
+  });
+  ctx.restore();
+  
+  ctx.fillStyle = "#ff5e97"; ctx.font = "bold 24px Arial"; 
+  ctx.textAlign = "left"; ctx.fillText(`Score: ${score}`, 25, 45);
+  
+  requestAnimationFrame(anim);
+};
+
+drawPausedScreen(); // Initial draw before running
+</script>
+</body>
+</html>

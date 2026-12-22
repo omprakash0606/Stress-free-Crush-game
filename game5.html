@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Standard Speed Candy Slasher!</title>
+<style>
+  body { 
+    margin: 0; 
+    background: linear-gradient(135deg, #fad0c4, #ffd1ff); 
+    display: flex; justify-content: center; align-items: center; 
+    height: 100vh; overflow: hidden; user-select: none; 
+    font-family: 'Arial Rounded MT Bold', 'Nunito', sans-serif; 
+  }
+  
+  canvas { 
+    border: 8px solid rgba(255, 255, 255, 0.8); 
+    border-radius: 24px; 
+    background: #fff0f5; 
+    box-shadow: 0 20px 50px rgba(244, 115, 185, 0.3); 
+    cursor: crosshair; 
+  }
+
+  #toggleBtn {
+    position: absolute; 
+    top: 30px; 
+    left: 50%; 
+    transform: translateX(-50%);
+    padding: 12px 40px; 
+    font-size: 20px; 
+    font-weight: 900; 
+    text-transform: uppercase;
+    letter-spacing: 2px;
+    background: rgba(255, 255, 255, 0.6); 
+    color: #44bd32; 
+    border: 3px solid #44bd32; 
+    border-radius: 50px;
+    cursor: pointer; 
+    backdrop-filter: blur(8px);
+    box-shadow: 0 10px 25px rgba(68, 189, 50, 0.25); 
+    z-index: 10;
+    transition: all 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+  }
+  
+  #toggleBtn:hover { 
+    transform: translateX(-50%) scale(1.05); 
+    background: rgba(255, 255, 255, 0.9);
+  }
+  
+  #toggleBtn:active { 
+    transform: translateX(-50%) scale(0.95); 
+  }
+  
+  #toggleBtn.stopped { 
+    color: #ff4b5c; 
+    border-color: #ff4b5c; 
+    box-shadow: 0 10px 25px rgba(255, 75, 92, 0.25); 
+  }
+</style>
+</head>
+<body>
+
+<button id="toggleBtn">▶ Run Game</button>
+<canvas id="c" width="800" height="600"></canvas>
+
+<script>
+const ctx = c.getContext("2d");
+let score = 0, isRunning = false, candies = [], parts = [], trail = [], pM = {x:0,y:0}, M = {x:0,y:0};
+const E = ['🍓','🍋','🍏','🍇','🍬'], C = ['#ff4b5c','#ffb319','#44bd32','#9c27b0','#00a8ff'];
+
+const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+const playSound = (f1, f2) => {
+  if (audioCtx.state === 'suspended') return;
+  let osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
+  osc.type = 'sine'; osc.connect(gain); gain.connect(audioCtx.destination);
+  osc.frequency.setValueAtTime(f1, audioCtx.currentTime);
+  osc.frequency.exponentialRampToValueAtTime(f2, audioCtx.currentTime + 0.1);
+  gain.gain.setValueAtTime(0.3, audioCtx.currentTime);
+  gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.1);
+  osc.start(); osc.stop(audioCtx.currentTime + 0.1);
+};
+
+const setM = e => {
+  let r = c.getBoundingClientRect(), t = e.touches ? e.touches[0] : e;
+  pM.x = M.x; pM.y = M.y;
+  M.x = t.clientX - r.left; M.y = t.clientY - r.top;
+  if(isRunning) { trail.push({x: M.x, y: M.y, a: 0}); check(); }
+};
+c.onmousemove = setM;
+c.ontouchmove = e => { e.preventDefault(); setM(e); };
+
+document.getElementById('toggleBtn').onclick = () => {
+  isRunning = !isRunning;
+  let btn = document.getElementById('toggleBtn');
+  
+  if (isRunning) {
+    btn.innerHTML = "⏸ Stop Game";
+    btn.classList.add('stopped');
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    anim(); 
+  } else {
+    btn.innerHTML = "▶ Run Game";
+    btn.classList.remove('stopped');
+  }
+};
+
+class Candy {
+  constructor() {
+    let i = Math.floor(Math.random()*5);
+    this.c = C[i]; this.e = E[i];
+    this.x = Math.random() * 500 + 150; 
+    this.y = 650; 
+    this.r = 30;
+    
+    // STANDARD SPEED (Normal gravity and jump height, constant difficulty)
+    this.vx = (Math.random() - 0.5) * 4; 
+    this.vy = -(Math.random() * 4 + 11); 
+    this.gravity = 0.25; 
+    this.a = Math.random() * Math.PI * 2; 
+    this.va = (Math.random() - 0.5) * 0.1; 
+  }
+  u() {
+    this.vy += this.gravity; 
+    this.x += this.vx; 
+    this.y += this.vy; 
+    this.a += this.va;
+    return this.y > 680 && this.vy > 0 ? 0 : 1; 
+  }
+  d() {
+    ctx.save(); ctx.translate(this.x, this.y); ctx.rotate(this.a);
+    ctx.font = "50px Arial"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText(this.e, 0, 0); ctx.restore();
+  }
+}
+
+class Part {
+  constructor(x, y, c) {
+    this.x = x; this.y = y; this.c = c; 
+    this.r = Math.random()*5+3; this.al = 1;
+    let a = Math.random()*6.3, s = Math.random()*6+3; // Standard particle explosion speed
+    this.vx = Math.cos(a)*s; this.vy = Math.sin(a)*s;
+  }
+  u() { 
+    this.vy += 0.2; // Standard particle gravity
+    this.x += this.vx; this.y += this.vy; 
+    return (this.al -= 0.025) > 0; 
+  }
+  d() {
+    ctx.save(); ctx.globalAlpha = Math.max(0, this.al); ctx.beginPath();
+    ctx.arc(this.x, this.y, this.r, 0, 6.3); ctx.fillStyle = this.c; ctx.fill(); ctx.restore();
+  }
+}
+
+const check = () => {
+  if (trail.length < 2) return;
+  candies = candies.filter(c => {
+    let l2 = (pM.x-M.x)**2 + (pM.y-M.y)**2, dist = 0;
+    if(l2 === 0) dist = Math.hypot(c.x-pM.x, c.y-pM.y);
+    else {
+      let t = Math.max(0, Math.min(1, ((c.x-pM.x)*(M.x-pM.x) + (c.y-pM.y)*(M.y-pM.y))/l2));
+      dist = Math.hypot(c.x - (pM.x+t*(M.x-pM.x)), c.y - (pM.y+t*(M.y-pM.y)));
+    }
+    if (dist < c.r + 10) { 
+      score += 15; playSound(400, 1200); 
+      for(let i=0; i<25; i++) parts.push(new Part(c.x, c.y, c.c));
+      return false;
+    }
+    return true;
+  });
+};
+
+const drawPausedScreen = () => {
+  ctx.clearRect(0, 0, 800, 600);
+  ctx.fillStyle = "#ff5e97"; ctx.font = "bold 26px Arial"; 
+  ctx.textAlign = "left"; ctx.fillText(`Score: ${score}`, 25, 45);
+  ctx.fillStyle = "rgba(255,240,245,.6)"; ctx.fillRect(0,0,800,600);
+  ctx.fillStyle = "#ff4b5c"; ctx.font = "bold 46px Arial"; ctx.textAlign = "center";
+  ctx.fillText(score === 0 ? "Ready to Play?" : "Game Paused", 400, 300);
+};
+
+const anim = () => {
+  if (!isRunning) {
+    drawPausedScreen(); 
+    return;
+  }
+  
+  ctx.clearRect(0, 0, 800, 600);
+  
+  // Standard spawn rate
+  if(Math.random() < 0.035) candies.push(new Candy());
+  
+  candies = candies.filter(c => c.u()); candies.forEach(c => c.d());
+  parts = parts.filter(p => p.u()); parts.forEach(p => p.d());
+  
+  ctx.save();
+  trail = trail.filter(p => ++p.a <= 10); 
+  trail.forEach((p, i) => {
+    if(i > 0) {
+      ctx.beginPath(); ctx.moveTo(trail[i-1].x, trail[i-1].y); ctx.lineTo(p.x, p.y);
+      ctx.strokeStyle = `rgba(255,105,180,${Math.max(0, 1 - p.a/10)})`; 
+      ctx.lineWidth = 12 - p.a; ctx.lineCap = "round"; 
+      ctx.shadowBlur = 15; ctx.shadowColor = "#ff1493"; ctx.stroke();
+    }
+  });
+  ctx.restore();
+  
+  ctx.fillStyle = "#ff5e97"; ctx.font = "bold 26px Arial"; 
+  ctx.textAlign = "left"; ctx.fillText(`Score: ${score}`, 25, 45);
+  
+  requestAnimationFrame(anim);
+};
+
+document.fonts.ready.then(() => drawPausedScreen());
+</script>
+</body>
+</html>

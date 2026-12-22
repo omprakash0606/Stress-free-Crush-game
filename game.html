@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Jolly Candy Slasher!</title>
+<style>
+body {
+  margin: 0;
+  background: linear-gradient(135deg, #fad0c4 0%, #ffd1ff 100%);
+  font-family: 'Arial Rounded MT Bold', 'Comic Sans MS', sans-serif;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  height: 100vh;
+  overflow: hidden;
+  user-select: none;
+}
+canvas {
+  border: 8px solid #fff;
+  border-radius: 24px;
+  background: #fff0f5;
+  box-shadow: 0 15px 35px rgba(244, 115, 185, 0.2);
+  cursor: crosshair;
+}
+</style>
+</head>
+<body>
+<canvas id="slasherCanvas" width="800" height="600"></canvas>
+<script>
+const canvas = document.getElementById("slasherCanvas");
+const ctx = canvas.getContext("2d");
+
+let score = 0;
+let lives = 3;
+let gameActive = true;
+let candies = [];
+let particles = [];
+let slashTrail = [];
+let prevMouse = {x:0, y:0};
+let mouse = {x:0, y:0};
+
+// Added actual emojis so you can see what you are slashing!
+const candyConfig = [
+  { color: '#ff4b5c', emoji: '🍓' },
+  { color: '#ffb319', emoji: '🍋' },
+  { color: '#44bd32', emoji: '🍏' },
+  { color: '#9c27b0', emoji: '🍇' },
+  { color: '#00a8ff', emoji: '🍬' }
+];
+
+function updateMousePos(e) {
+  const rect = canvas.getBoundingClientRect();
+  prevMouse.x = mouse.x;
+  prevMouse.y = mouse.y;
+  
+  // Handle both mouse and touch events
+  const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+  const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+  
+  mouse.x = clientX - rect.left;
+  mouse.y = clientY - rect.top;
+
+  if (gameActive) {
+    slashTrail.push({x: mouse.x, y: mouse.y, age: 0});
+    checkSlashes();
+  }
+}
+
+canvas.addEventListener('mousemove', updateMousePos);
+canvas.addEventListener('touchmove', (e) => {
+    e.preventDefault(); 
+    updateMousePos(e);
+}, {passive: false});
+
+canvas.addEventListener('mousedown', () => {
+  if (!gameActive) resetGame();
+});
+canvas.addEventListener('touchstart', (e) => {
+  if (!gameActive) {
+      e.preventDefault();
+      resetGame();
+  }
+}, {passive: false});
+
+class Candy {
+  constructor() {
+    this.x = Math.random() * (canvas.width - 100) + 50;
+    this.y = canvas.height + 40;
+    this.radius = 30;
+    this.vx = (Math.random() - 0.5) * 4;
+    this.vy = (Math.random() * -4 - 11);
+    this.gravity = 0.25;
+    const config = candyConfig[Math.floor(Math.random() * candyConfig.length)];
+    this.color = config.color;
+    this.emoji = config.emoji;
+    this.rotation = Math.random() * Math.PI * 2;
+    this.rotSpeed = (Math.random() - 0.5) * 0.1;
+  }
+  update() {
+    this.vy += this.gravity;
+    this.x += this.vx;
+    this.y += this.vy;
+    this.rotation += this.rotSpeed;
+    
+    // Check if dropped past bottom
+    if (this.y > canvas.height + 50 && this.vy > 0) { 
+      if (gameActive) lives--; 
+      if (lives <= 0) gameActive = false; 
+      return false;
+    }
+    return true;
+  }
+  draw() {
+    ctx.save();
+    ctx.translate(this.x, this.y);
+    ctx.rotate(this.rotation);
+    ctx.font = "45px Arial";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(this.emoji, 0, 0);
+    ctx.restore();
+  }
+}
+
+class SplashParticle {
+  constructor(x, y, color) {
+    this.x = x;
+    this.y = y;
+    this.color = color;
+    this.radius = Math.random() * 4 + 3;
+    const angle = Math.random() * Math.PI * 2;
+    const speed = Math.random() * 6 + 3;
+    this.vx = Math.cos(angle) * speed;
+    this.vy = Math.sin(angle) * speed;
+    this.gravity = 0.2;
+    this.alpha = 1;
+  }
+  update() {
+    this.vy += this.gravity;
+    this.x += this.vx;
+    this.y += this.vy;
+    this.alpha -= 0.025;
+    return this.alpha > 0;
+  }
+  draw() {
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, this.alpha);
+    ctx.beginPath();
+    ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+    ctx.fillStyle = this.color;
+    ctx.fill();
+    ctx.restore();
+  }
+}
+
+function checkSlashes() {
+  if (slashTrail.length < 2) return;
+  for (let i = candies.length - 1; i >= 0; i--) {
+    let c = candies[i];
+    let dist = distToSegment(c, prevMouse, mouse);
+    if (dist < c.radius) {
+      score += 15;
+      for (let p = 0; p < 20; p++) {
+        particles.push(new SplashParticle(c.x, c.y, c.color));
+      }
+      candies.splice(i, 1);
+    }
+  }
+}
+
+function distToSegment(p, v, w) {
+  let l2 = (v.x - w.x)**2 + (v.y - w.y)**2;
+  if (l2 === 0) return Math.sqrt((p.x - v.x)**2 + (p.y - v.y)**2);
+  let t = ((p.x - v.x) * (w.x - v.x) + (p.y - v.y) * (w.y - v.y)) / l2;
+  t = Math.max(0, Math.min(1, t));
+  return Math.sqrt((p.x - (v.x + t * (w.x - v.x)))**2 + (p.y - (v.y + t * (w.y - v.y)))**2);
+}
+
+function resetGame() {
+  score = 0;
+  lives = 3;
+  gameActive = true;
+  candies = [];
+  particles = [];
+  slashTrail = [];
+  animate(); // FIXED: Restart the loop!
+}
+
+animate();
+
+function animate() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  
+  if (gameActive && Math.random() < 0.035) {
+    candies.push(new Candy());
+  }
+  
+  for (let i = candies.length - 1; i >= 0; i--) {
+    if (!candies[i].update()) {
+      candies.splice(i, 1);
+    } else {
+      candies[i].draw();
+    }
+  }
+  
+  for (let i = particles.length - 1; i >= 0; i--) {
+    if (!particles[i].update()) {
+      particles.splice(i, 1);
+    } else {
+      particles[i].draw();
+    }
+  }
+  
+  ctx.save();
+  for (let i = slashTrail.length - 1; i >= 0; i--) {
+    let p = slashTrail[i];
+    p.age += 1;
+    if (p.age > 8) {
+      slashTrail.splice(i, 1);
+    } else if (i > 0) {
+      ctx.beginPath();
+      ctx.moveTo(slashTrail[i-1].x, slashTrail[i-1].y);
+      ctx.lineTo(p.x, p.y);
+      ctx.strokeStyle = `rgba(255, 105, 180, ${Math.max(0, 1 - p.age / 8)})`;
+      ctx.lineWidth = 10 - p.age;
+      ctx.lineCap = "round";
+      ctx.shadowBlur = 10;
+      ctx.shadowColor = "#ff1493";
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+  
+  ctx.fillStyle = "#ff5e97";
+  ctx.font = "bold 24px Arial";
+  ctx.textAlign = "left";
+  ctx.fillText(`Sweet Score: ${score}`, 25, 45);
+  
+  // FIXED: Restored the visual heart icons 
+  ctx.textAlign = "right";
+  ctx.fillText(`Lives: ${'❤️'.repeat(Math.max(0, lives))}`, canvas.width - 25, 45); 
+  
+  if (!gameActive) {
+    ctx.fillStyle = "rgba(255, 240, 245, 0.9)";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    
+    ctx.fillStyle = "#ff4b5c";
+    ctx.font = "bold 46px Arial";
+    ctx.textAlign = "center";
+    ctx.fillText("Candy Party Over!", canvas.width / 2, canvas.height / 2 - 30);
+    
+    ctx.fillStyle = "#333";
+    ctx.font = "26px Arial";
+    ctx.fillText(`You slashed down a score of: ${score}`, canvas.width / 2, canvas.height / 2 + 20);
+    
+    ctx.font = "20px Arial";
+    ctx.fillText("Click inside the board to start fresh!", canvas.width / 2, canvas.height / 2 + 70);
+    return; // Stops the loop
+  }
+  
+  requestAnimationFrame(animate);
+}
+</script>
+</body>
+</html>
